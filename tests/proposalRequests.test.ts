@@ -28,15 +28,23 @@ function fixture() {
   for (const migration of ["0001_init.sql", "0002_media_chunks.sql", "0003_proposal_requests.sql"]) {
     sqlite.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
   }
-  sqlite.prepare("INSERT INTO rapnet_outputs VALUES (?, ?, ?, ?)")
+  sqlite
+    .prepare("INSERT INTO rapnet_outputs VALUES (?, ?, ?, ?)")
     .run("output-1", slug, new Date().toISOString(), JSON.stringify(proposal));
   const db = {
     prepare(sql: string) {
       let bindings: any[] = [];
       return {
-        bind(...values: any[]) { bindings = values; return this; },
-        async first() { return sqlite.prepare(sql).get(...bindings) ?? null; },
-        async run() { return sqlite.prepare(sql).run(...bindings); },
+        bind(...values: any[]) {
+          bindings = values;
+          return this;
+        },
+        async first() {
+          return sqlite.prepare(sql).get(...bindings) ?? null;
+        },
+        async run() {
+          return sqlite.prepare(sql).run(...bindings);
+        },
       };
     },
   } as unknown as D1Database;
@@ -46,15 +54,20 @@ function fixture() {
     sent.push({ url: String(url), options: options!, body: JSON.parse(String(options?.body)) });
     return Response.json({ id: "email-1" });
   }) as typeof fetch;
-  const request = (body: unknown, headers: Record<string, string> = {}) => new Request(`https://proposal.example/api/outputs/${slug}/requests`, {
-    method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body),
-  });
+  const request = (body: unknown, headers: Record<string, string> = {}) =>
+    new Request(`https://proposal.example/api/outputs/${slug}/requests`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
   return { sqlite, env, sent, send, request };
 }
 
 test("hidden and renamed columns retain original style and price keys", () => {
   assert.deepEqual(getRequestColumns(proposal.columns, proposal.rows), {
-    styleNumber: "Style No.", perCarat: "$/ct", total: "Total",
+    styleNumber: "Style No.",
+    perCarat: "$/ct",
+    total: "Total",
   });
 });
 
@@ -89,7 +102,10 @@ test("sends the configured template, recipients and Reply-To using persisted pro
   assert.deepEqual(email.body.to, ["saunak@shivanigems.com", "atit@shivanigems.com"]);
   assert.equal(email.body.template.variables.CUSTOMER_NAME, proposal.preparedFor);
   assert.match(email.body.template.variables.STONES_TABLE, /\$4800\.00/);
-  assert.equal(new Headers(email.options.headers).get("idempotency-key"), `proposal-request/${slug}/${body.requestId}`);
+  assert.equal(
+    new Headers(email.options.headers).get("idempotency-key"),
+    `proposal-request/${slug}/${body.requestId}`,
+  );
 });
 
 test("repeating a successful request returns success without sending another email", async () => {
@@ -116,23 +132,33 @@ test("provider failure does not report success and retry retains the idempotency
   assert.equal((await submitProposalRequest(f.request(body), f.env, slug, fail)).status, 502);
   assert.equal(f.sqlite.prepare("SELECT email_id FROM rapnet_proposal_requests").get()?.email_id, null);
   assert.equal((await submitProposalRequest(f.request(body), f.env, slug, f.send)).status, 200);
-  assert.equal(new Headers(f.sent[0].options.headers).get("idempotency-key"), `proposal-request/${slug}/${body.requestId}`);
+  assert.equal(
+    new Headers(f.sent[0].options.headers).get("idempotency-key"),
+    `proposal-request/${slug}/${body.requestId}`,
+  );
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM rapnet_proposal_requests").get()?.count, 1);
 });
 
 test("an ambiguous request older than the provider idempotency window is not resent", async () => {
   const f = fixture();
   const body = requestBody();
-  const fail = (async () => { throw new Error("timeout"); }) as typeof fetch;
+  const fail = (async () => {
+    throw new Error("timeout");
+  }) as typeof fetch;
   await submitProposalRequest(f.request(body), f.env, slug, fail);
-  f.sqlite.prepare("UPDATE rapnet_proposal_requests SET created_at = ?").run(Date.now() - 24 * 60 * 60 * 1000);
+  f.sqlite
+    .prepare("UPDATE rapnet_proposal_requests SET created_at = ?")
+    .run(Date.now() - 24 * 60 * 60 * 1000);
   assert.equal((await submitProposalRequest(f.request(body), f.env, slug, f.send)).status, 409);
   assert.equal(f.sent.length, 0);
 });
 
 test("missing key gives an actionable failure and never attempts delivery", async () => {
   const f = fixture();
-  assert.equal((await submitProposalRequest(f.request(requestBody()), { DB: f.env.DB }, slug, f.send)).status, 503);
+  assert.equal(
+    (await submitProposalRequest(f.request(requestBody()), { DB: f.env.DB }, slug, f.send)).status,
+    503,
+  );
   assert.equal(f.sent.length, 0);
 });
 
@@ -148,27 +174,56 @@ test("rejects invalid, duplicate, out-of-range and excessive selections", async 
     { ...body, selections: [body.selections[0], body.selections[0]] },
     { ...body, generalNotes: "x".repeat(4001) },
     { ...body, selections: [{ rowIndex: 0, type: "memo", comments: "x".repeat(2001) }] },
-    { ...body, selections: Array.from({ length: 101 }, (_, rowIndex) => ({ rowIndex, type: "memo", comments: "" })) },
+    {
+      ...body,
+      selections: Array.from({ length: 101 }, (_, rowIndex) => ({ rowIndex, type: "memo", comments: "" })),
+    },
     { ...body, requestId: "not-a-uuid" },
   ];
-  for (const value of invalid) assert.equal((await submitProposalRequest(f.request(value), f.env, slug, f.send)).status, 400);
+  for (const value of invalid)
+    assert.equal((await submitProposalRequest(f.request(value), f.env, slug, f.send)).status, 400);
   assert.equal(f.sent.length, 0);
 });
 
 test("rejects malformed JSON, unexpected content type and cross-origin requests", async () => {
   const f = fixture();
   const malformed = new Request(`https://proposal.example/api/outputs/${slug}/requests`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: "{",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{",
   });
   assert.equal((await submitProposalRequest(malformed, f.env, slug, f.send)).status, 400);
-  assert.equal((await submitProposalRequest(f.request(requestBody(), { "content-type": "text/plain" }), f.env, slug, f.send)).status, 415);
-  assert.equal((await submitProposalRequest(f.request(requestBody(), { origin: "https://other.example" }), f.env, slug, f.send)).status, 403);
+  assert.equal(
+    (
+      await submitProposalRequest(
+        f.request(requestBody(), { "content-type": "text/plain" }),
+        f.env,
+        slug,
+        f.send,
+      )
+    ).status,
+    415,
+  );
+  assert.equal(
+    (
+      await submitProposalRequest(
+        f.request(requestBody(), { origin: "https://other.example" }),
+        f.env,
+        slug,
+        f.send,
+      )
+    ).status,
+    403,
+  );
   assert.equal(f.sent.length, 0);
 });
 
 test("unknown proposals return 404 without sending", async () => {
   const f = fixture();
-  assert.equal((await submitProposalRequest(f.request(requestBody()), f.env, "MISSING1", f.send)).status, 404);
+  assert.equal(
+    (await submitProposalRequest(f.request(requestBody()), f.env, "MISSING1", f.send)).status,
+    404,
+  );
   assert.equal(f.sent.length, 0);
 });
 
@@ -182,4 +237,23 @@ test("rate limit bounds new requests but still allows retries of accepted reques
   assert.equal((await submitProposalRequest(f.request(requestBody()), f.env, slug, f.send)).status, 429);
   assert.equal((await submitProposalRequest(f.request(first), f.env, slug, f.send)).status, 200);
   assert.equal(f.sent.length, 10);
+});
+
+test("mixed Buy and Memo requests use original row positions and historical Stock ID", async () => {
+  const f = fixture();
+  const saved = {
+    ...proposal,
+    requestColumns: { styleNumber: null, total: "Total", perCarat: null },
+    rows: [
+      { "Stock ID": "A10", Total: "9000" },
+      { "Stock ID": "B20", Total: "3000" },
+    ],
+  };
+  f.sqlite.prepare("UPDATE rapnet_outputs SET payload=?").run(JSON.stringify(saved));
+  const b = requestBody();
+  b.selections[1].type = "buy";
+  b.selections.reverse();
+  const r = await submitProposalRequest(f.request(b), f.env, slug, f.send);
+  assert.equal(r.status, 200);
+  assert.match(f.sent[0].body.template.variables.STONES_TABLE, /A10.*>Memo<.*B20.*>Buy</);
 });

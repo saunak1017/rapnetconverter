@@ -7,7 +7,7 @@ export type MediaAttachment = {
 };
 
 export type ColumnDef = {
-  key: string;   // original header key in parsed data
+  key: string; // original header key in parsed data
   label: string; // display label
 };
 
@@ -18,6 +18,7 @@ export type Preparer = {
 };
 
 export type DraftState = {
+  layout?: import("./catalog").Layout;
   rawColumns: string[];
   columns: ColumnDef[]; // ordered & labeled
   rows: RapRow[];

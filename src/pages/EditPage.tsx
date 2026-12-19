@@ -1,3 +1,5 @@
+import { ProductCard } from "../components/ProductCard";
+import { itemFor } from "../lib/catalog";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isPerCaratColumn, isSizeColumn, isTotalColumn } from "../lib/columnMatchers";
@@ -19,6 +21,7 @@ export function EditPage() {
   const nav = useNavigate();
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [rows, setRows] = useState<RapRow[]>([]);
+  const [preview, show] = useState(-1);
   const [busy, setBusy] = useState(false);
   const [markupBase, setMarkupBase] = useState("");
   const [markupPercent, setMarkupPercent] = useState("");
@@ -44,7 +47,9 @@ export function EditPage() {
         setDraft(d);
         setRows(d.rows);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [nav]);
 
   const hiddenKeys = useMemo(() => loadHiddenKeys(), []);
@@ -52,18 +57,9 @@ export function EditPage() {
     if (!draft) return [];
     return draft.columns.filter((c) => !hiddenKeys.has(c.key));
   }, [draft, hiddenKeys]);
-  const perCaratKey = useMemo(
-    () => draft?.columns.find((c) => isPerCaratColumn(c))?.key ?? null,
-    [draft]
-  );
-  const sizeKey = useMemo(
-    () => draft?.columns.find((c) => isSizeColumn(c))?.key ?? null,
-    [draft]
-  );
-  const totalKey = useMemo(
-    () => draft?.columns.find((c) => isTotalColumn(c))?.key ?? null,
-    [draft]
-  );
+  const perCaratKey = useMemo(() => draft?.columns.find((c) => isPerCaratColumn(c))?.key ?? null, [draft]);
+  const sizeKey = useMemo(() => draft?.columns.find((c) => isSizeColumn(c))?.key ?? null, [draft]);
+  const totalKey = useMemo(() => draft?.columns.find((c) => isTotalColumn(c))?.key ?? null, [draft]);
 
   const calculatorResult = useMemo(() => {
     const base = Number.parseFloat(markupBase);
@@ -78,13 +74,14 @@ export function EditPage() {
     const raw = String(value ?? "").trim();
     if (!raw) return null;
     const normalized = raw.replace(/[$,]/g, "");
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return null;
     const num = Number.parseFloat(normalized);
     return Number.isNaN(num) ? null : num;
   }
 
   function formatSize(value: unknown): string {
     const num = parseNumber(value);
-    if (num === null) return "";
+    if (num === null || !/^\d*\.?\d+$/.test(String(value).trim())) return String(value ?? "");
     return num.toFixed(2);
   }
 
@@ -93,20 +90,12 @@ export function EditPage() {
     return value.toFixed(2);
   }
 
-  function updateTotalCalculator(next: {
-    weight: string;
-    perCarat: string;
-    total: string;
-  }) {
+  function updateTotalCalculator(next: { weight: string; perCarat: string; total: string }) {
     const weightNum = parseNumber(next.weight);
     const perCaratNum = parseNumber(next.perCarat);
     const totalNum = parseNumber(next.total);
 
-    const filled = [
-      weightNum !== null,
-      perCaratNum !== null,
-      totalNum !== null
-    ].filter(Boolean).length;
+    const filled = [weightNum !== null, perCaratNum !== null, totalNum !== null].filter(Boolean).length;
 
     if (filled < 2) {
       setCalcWeight(next.weight);
@@ -156,7 +145,9 @@ export function EditPage() {
         request: draft.request,
         preparer: draft.preparer,
         columns: visibleCols,
-        requestColumns: getRequestColumns(draft.columns, rows),
+        allColumns: draft.columns,
+        layout: draft.layout || "auto",
+        requestColumns: getRequestColumns(visibleCols, rows),
         rows,
         mediaByRowIndex: draft.mediaByRowIndex ?? {},
       };
@@ -169,13 +160,14 @@ export function EditPage() {
 
       if (!res.ok) {
         const txt = await res.text();
-        const message = txt.trim().startsWith("<!DOCTYPE") || txt.trim().startsWith("<html")
-          ? "The server could not save this output. Check that all database migrations are applied."
-          : txt;
+        const message =
+          txt.trim().startsWith("<!DOCTYPE") || txt.trim().startsWith("<html")
+            ? "The server could not save this output. Check that all database migrations are applied."
+            : txt;
         throw new Error(message || "Failed to generate output.");
       }
 
-      const data = await res.json() as { slug: string };
+      const data = (await res.json()) as { slug: string };
       nav(`/r/${data.slug}`);
     } catch (e: any) {
       alert(e?.message ?? "Failed to generate output.");
@@ -189,18 +181,52 @@ export function EditPage() {
       <div className="card">
         <div className="h1">Edit Table</div>
         <p className="p">
-          Make any edits directly in the table. When it looks good, click <b>Generate Output</b> to get a shareable link.
+          Make any edits directly in the table. When it looks good, click <b>Generate Output</b> to get a
+          shareable link.
         </p>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <span className="badge">{rows.length} diamonds</span>
+          <span className="badge">{rows.length} items</span>
           <span className="badge">{visibleCols.length} columns</span>
-          <button className="btn" onClick={() => nav("/configure")}>← Back</button>
+          <button
+            className="btn"
+            onClick={() => {
+              sessionStorage.setItem("draft", JSON.stringify({ ...draft, rows, mediaByRowIndex: undefined }));
+              nav("/configure");
+            }}
+          >
+            ← Back
+          </button>
+          <button className="btn" disabled={!rows.length} onClick={() => show(preview === -1 ? 0 : -1)}>
+            {preview === -1 ? "Preview card" : "Close preview"}
+          </button>
           <button className="btn primary" onClick={generateOutput} disabled={busy}>
             {busy ? "Generating…" : "Generate Output Link"}
           </button>
         </div>
 
+        {preview >= 0 && rows[preview] && (
+          <section className="preview">
+            <div className="spread">
+              <button className="btn" disabled={!preview} onClick={() => show(preview - 1)}>
+                Previous
+              </button>
+              {preview + 1} / {rows.length}
+              <button
+                className="btn"
+                disabled={preview + 1 === rows.length}
+                onClick={() => show(preview + 1)}
+              >
+                Next
+              </button>
+            </div>
+            <ProductCard
+              key={preview}
+              item={itemFor(visibleCols, rows[preview], preview, draft.layout)}
+              media={draft.mediaByRowIndex?.[preview]}
+            />
+          </section>
+        )}
         <hr />
 
         <div className="tableWrap">
@@ -265,12 +291,14 @@ export function EditPage() {
         </div>
 
         <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-          <div style={{
-            border: "1px solid rgba(148,163,184,.3)",
-            borderRadius: 12,
-            padding: 14,
-            background: "rgba(15,23,42,.3)"
-          }}>
+          <div
+            style={{
+              border: "1px solid rgba(148,163,184,.3)",
+              borderRadius: 12,
+              padding: 14,
+              background: "#f9f8f5",
+            }}
+          >
             <div style={{ fontWeight: 600, marginBottom: 8 }}>Markup Calculator</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               <input
@@ -287,18 +315,18 @@ export function EditPage() {
                 value={markupPercent}
                 onChange={(e) => setMarkupPercent(e.target.value)}
               />
-              <div className="badge">
-                Result: {calculatorResult ? `$${calculatorResult}` : "—"}
-              </div>
+              <div className="badge">Result: {calculatorResult ? `$${calculatorResult}` : "—"}</div>
             </div>
           </div>
 
-          <div style={{
-            border: "1px solid rgba(148,163,184,.3)",
-            borderRadius: 12,
-            padding: 14,
-            background: "rgba(15,23,42,.3)"
-          }}>
+          <div
+            style={{
+              border: "1px solid rgba(148,163,184,.3)",
+              borderRadius: 12,
+              padding: 14,
+              background: "#f9f8f5",
+            }}
+          >
             <div style={{ fontWeight: 600, marginBottom: 8 }}>Total Price Calculator</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               <input
@@ -311,7 +339,7 @@ export function EditPage() {
                   updateTotalCalculator({
                     weight: value,
                     perCarat: calcPerCarat,
-                    total: calcTotalPrice
+                    total: calcTotalPrice,
                   });
                 }}
               />
@@ -325,7 +353,7 @@ export function EditPage() {
                   updateTotalCalculator({
                     weight: calcWeight,
                     perCarat: value,
-                    total: calcTotalPrice
+                    total: calcTotalPrice,
                   });
                 }}
               />
@@ -339,7 +367,7 @@ export function EditPage() {
                   updateTotalCalculator({
                     weight: calcWeight,
                     perCarat: calcPerCarat,
-                    total: value
+                    total: value,
                   });
                 }}
               />
@@ -350,7 +378,8 @@ export function EditPage() {
           </div>
 
           <div className="small">
-            Tip: This is intentionally simple and “Excel-like”. We can add bulk find/replace, row delete, or column formatting next.
+            Tip: This is intentionally simple and “Excel-like”. We can add bulk find/replace, row delete, or
+            column formatting next.
           </div>
         </div>
       </div>

@@ -1,7 +1,9 @@
+import { role } from "../../../src/lib/catalog";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 export interface Env {
   DB: D1Database;
+  ASSETS: Fetcher;
 }
 
 type OutputPayload = {
@@ -33,7 +35,9 @@ function formatSize(value: unknown) {
 }
 
 function sanitizeText(value: unknown) {
-  return String(value ?? "").replace(/\s+/g, " ").trim();
+  return String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function wrapText(text: string, maxWidth: number, font: any, size: number) {
@@ -59,8 +63,7 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
   const slug = url.searchParams.get("slug")?.trim();
   if (!slug) return new Response("Missing slug", { status: 400 });
 
-  const row = await env.DB
-    .prepare("SELECT payload FROM rapnet_outputs WHERE slug = ?1")
+  const row = await env.DB.prepare("SELECT payload FROM rapnet_outputs WHERE slug = ?1")
     .bind(slug)
     .first<{ payload: string }>();
 
@@ -94,7 +97,7 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
     });
     y -= 14;
   };
-  const logoResponse = await fetch(new URL("/company-logo.PNG", request.url));
+  const logoResponse = await env.ASSETS.fetch(new URL("/company-logo.PNG", request.url).href);
   if (logoResponse.ok) {
     const logoBytes = new Uint8Array(await logoResponse.arrayBuffer());
     const logo = await pdf.embedPng(logoBytes);
@@ -151,7 +154,7 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
 
   drawLine();
 
-  const columns = data.columns ?? [];
+  const columns = (data.columns ?? []).filter((c) => !["video", "image"].includes(role(c)));
   const colCount = columns.length || 1;
   const colWidth = contentWidth / colCount;
   const rowHeight = 20;
@@ -270,7 +273,7 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
   });
 
   const pdfBytes = await pdf.save();
-  return new Response(pdfBytes, {
+  return new Response(new Uint8Array(pdfBytes).buffer, {
     headers: {
       "content-type": "application/pdf",
       "content-disposition": `attachment; filename="client-output-${slug}.pdf"`,

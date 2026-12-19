@@ -95,3 +95,20 @@ in the much smaller session storage quota.
 - Create a D1 database and run the migration in `migrations/0001_init.sql`
 - Apply `migrations/0002_media_chunks.sql` to existing databases before deploying media uploads
 - Apply `migrations/0003_proposal_requests.sql` before deploying Memo/Hold requests
+
+## Proposal dashboard and gallery
+
+Set a fresh, long random **APP_PASSWORD** secret on the Cloudflare Pages project in Production and redeploy. Use a separate secret and test D1 binding for previews. Do not reuse a previously bundled password. Staff sessions use Secure HttpOnly cookies for 12 hours. For local testing add APP_PASSWORD to .dev.vars and run Pages dev with --local-protocol https. The original VITE_APP_PASSWORD, if provided to Functions, only permits creating proposals while APP_PASSWORD is absent. Remove it after the switch.
+
+Existing databases with migrations 0001 through 0003 need no new manual migration. A small login rate-limit table is created at first sign-in. History reads existing proposals in batches directly from the DB binding. The customer directory groups saved names after case and whitespace normalization. Deleting a proposal permanently removes the record, uploaded media and associated request records, and invalidates its link. Duplicate copies rows and media into an editable draft. Generate creates a new link. Quoted values count repeat quotes and exclude missing and range prices. No sales or memo outcomes are inferred.
+
+The gallery opens at the same /r/:slug URL. Only visible columns go to customers. Use Video Link or Video in Excel for HTTPS links or embedded hyperlinks. Direct media plays muted while visible. Supported external viewers control their own playback and framing. Open video links are always available for valid URLs. The PDF remains a table. Buy goes through the same review, notification and retry flow as Memo and Hold. No payments are taken. The Resend template may still have a Memo/Hold heading. Use “Proposal request” in the template for a neutral heading.
+
+### Lab artwork
+
+Upload files in src/lab-logos on the production branch. Use the lab abbreviation as the filename stem. The extension is unrestricted. The image needs to display in the customer's browser (PNG, JPG, WebP, SVG, AVIF and GIF are common choices). Keep one file per lab. A new build picks it up automatically. GCAL 8X uses the GCAL mark and an 8X label until a dedicated gcal8x image is supplied.
+
+- gia.svg from https://www.gia.edu/dam/cards/gia-logo.svg
+- igi.png from https://shivanicolorlab.pages.dev/assets/igilogo.png
+- ags.svg from https://www.americangemsociety.org/wp-content/uploads/2026/08/ags-logo.svg
+- gcal.png from https://sarine.com/wp-content/uploads/2025/03/Logo-GCAL-by-Sarine-BLUE_2-300x122.png
