@@ -14,9 +14,10 @@ function Item({
   toggleHidden: () => void;
   onRename: (value: string) => void;
 }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
-    id: col.key,
-  });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({
+      id: col.key,
+    });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -24,13 +25,13 @@ function Item({
     border: "1px solid rgba(148,163,184,.2)",
     borderRadius: 12,
     padding: "10px 12px",
-    background: "rgba(2,6,23,.45)",
+    background: "#f9f8f5",
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
     cursor: "grab",
-    boxShadow: isDragging ? "0 12px 30px rgba(0,0,0,.45)" : undefined
+    boxShadow: isDragging ? "0 12px 30px rgba(0,0,0,.45)" : undefined,
   };
 
   return (
@@ -47,7 +48,7 @@ function Item({
             borderRadius: 8,
             background: "rgba(148,163,184,.2)",
             cursor: "grab",
-            color: "#cbd5f5",
+            color: "#25425b",
             fontSize: 16,
           }}
           {...attributes}
@@ -62,12 +63,19 @@ function Item({
             value={col.label}
             onChange={(e) => onRename(e.target.value)}
             onClick={(e) => e.stopPropagation()}
-            style={{ minWidth: 200 }}
+            style={{ minWidth: 0 }}
           />
           <div className="small">Original header: {col.key}</div>
         </div>
       </div>
-      <button className="btn" type="button" onClick={(e) => { e.stopPropagation(); toggleHidden(); }}>
+      <button
+        className="btn"
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleHidden();
+        }}
+      >
         {hidden ? "Show" : "Hide"}
       </button>
     </div>
@@ -119,9 +127,7 @@ export function ColumnPicker({
                   setHiddenKeys(next);
                 }}
                 onRename={(value) => {
-                  const next = columns.map((col) =>
-                    col.key === c.key ? { ...col, label: value } : col
-                  );
+                  const next = columns.map((col) => (col.key === c.key ? { ...col, label: value } : col));
                   setColumns(next);
                 }}
               />

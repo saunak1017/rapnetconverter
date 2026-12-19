@@ -1,326 +1,247 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { isCurrencyColumn, isSizeColumn } from "../lib/columnMatchers";
-import { formatCurrency } from "../lib/formatValues";
-import type { ColumnDef, MediaAttachment, Preparer, RapRow } from "../lib/types";
-import { getRequestColumns, getStoneSummary } from "../lib/proposalRequests";
-import type { RequestColumns, StoneSelection } from "../lib/proposalRequests";
 import { ProposalRequestDialog } from "../components/ProposalRequestDialog";
-
-type OutputPayload = {
-  preparedFor: string;
-  request: string;
-  preparer: Preparer;
-  columns: ColumnDef[];
-  rows: RapRow[];
-  createdAt: string;
-  mediaByRowIndex?: Record<string, MediaAttachment>;
-  requestColumns?: RequestColumns;
-};
-
+import { ProductCard, ProductMedia, mediaFor } from "../components/ProductCard";
+import { getRequestColumns, type RequestType, type StoneSelection } from "../lib/proposalRequests";
+import { itemFor, ordered, role, money, type Proposal } from "../lib/catalog";
 export function PublicPage() {
   const { slug } = useParams();
-  const [data, setData] = useState<OutputPayload | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [expandedRowIndex, setExpandedRowIndex] = useState<number | null>(null);
-  const [selections, setSelections] = useState<Record<number, StoneSelection>>({});
-  const [requestOpen, setRequestOpen] = useState(false);
-  const [requestSent, setRequestSent] = useState(false);
-
+  return <Gallery key={slug} slug={slug!} />;
+}
+function Gallery({ slug }: { slug: string }) {
+  const [proposal, set] = useState<Proposal>(),
+    [error, fail] = useState(false),
+    [list, view] = useState(false),
+    [sort, order] = useState("");
+  const [selected, save] = useState<Record<number, StoneSelection>>({}),
+    [review, open] = useState(false),
+    [sent, success] = useState(false);
+  const [expanded, expand] = useState(-1),
+    [pdf, setPdf] = useState("");
   useEffect(() => {
-    let cancelled = false;
-    setData(null);
-    setSelections({});
-    setRequestOpen(false);
-    setRequestSent(false);
-    setExpandedRowIndex(null);
-    (async () => {
-      try {
-        setErr(null);
-        const res = await fetch(`/api/outputs/${slug}`);
-        if (!res.ok) throw new Error(await res.text());
-        const json = await res.json();
-        if (!cancelled) setData(json as OutputPayload);
-      } catch (e: any) {
-        if (!cancelled) setErr(e?.message ?? "Failed to load output.");
-      }
-    })();
-    return () => { cancelled = true; };
+    const abort = new AbortController();
+    fetch("/api/outputs/" + encodeURIComponent(slug), { signal: abort.signal })
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json() as Promise<Proposal>;
+      })
+      .then(set)
+      .catch(() => {
+        if (!abort.signal.aborted) fail(true);
+      });
+    return () => abort.abort();
   }, [slug]);
-
-  const headerLine = useMemo(() => {
-    if (!data) return "";
-    return `589 5th Ave, Suite 1107, New York, NY 10017 | ${data.preparer.email} | 212-593-2750 - Ext. ${data.preparer.ext}`;
-  }, [data]);
-
-  const requestColumns = useMemo(() => data
-    ? data.requestColumns ?? getRequestColumns(data.columns, data.rows)
-    : { styleNumber: null, perCarat: null, total: null }, [data]);
-  const selectedCount = Object.keys(selections).length;
-
-  function formatNumber(value: unknown) {
-    const raw = String(value ?? "").trim();
-    if (!raw) return null;
-    const normalized = raw.replace(/[$,]/g, "");
-    const num = Number.parseFloat(normalized);
-    if (Number.isNaN(num)) return null;
-    return num;
+  const items = useMemo(
+    () => proposal?.rows.map((row, i) => itemFor(proposal.columns, row, i, proposal.layout)) || [],
+    [proposal],
+  );
+  const sorted = useMemo(() => ordered(items, sort), [items, sort]);
+  const requestCols = useMemo(
+    () => getRequestColumns(proposal?.columns || [], proposal?.rows || []),
+    [proposal],
+  );
+  if (!proposal)
+    return (
+      <main className="container">
+        {error ? "This proposal is unavailable. Please contact Shivani Gems." : "Loading your selection…"}
+      </main>
+    );
+  const { columns, rows, preparedFor, request, preparer, mediaByRowIndex: media } = proposal;
+  const specs = columns.filter((c) => !["image", "video"].includes(role(c)));
+  const allLinks =
+    items.some((i) => mediaFor(i, media?.[i.index]).url) &&
+    items.every((i) => {
+      const v = mediaFor(i, media?.[i.index]);
+      return v.url || (!v.clip && !v.photo);
+    });
+  const count = Object.keys(selected).length;
+  function choose(i: number, type?: RequestType) {
+    success(false);
+    save((current) => {
+      const next = { ...current };
+      if (!type || current[i]?.type === type) delete next[i];
+      else if (current[i] || Object.keys(current).length < 100)
+        next[i] = { type, comments: current[i]?.comments || "" };
+      return next;
+    });
   }
-
-  function formatSize(value: unknown) {
-    const num = formatNumber(value);
-    if (num === null) return String(value ?? "");
-    return num.toFixed(2);
-  }
-
-  async function handleDownloadPdf() {
-    if (!slug) return;
-    const baseName = data?.preparedFor?.trim() || "client-output";
-    const userName = window.prompt("Name your PDF file:", baseName);
-    if (userName === null) return;
-    const safeName = userName.trim() || baseName;
-    const res = await fetch(`/api/outputs/pdf?slug=${encodeURIComponent(slug)}`);
-    if (!res.ok) {
-      alert("PDF generation failed. Please try again.");
-      return;
+  async function download() {
+    const name = prompt("Name your PDF file", preparedFor || "Proposal");
+    if (name === null) return;
+    setPdf("Preparing PDF…");
+    try {
+      const r = await fetch("/api/outputs/pdf?slug=" + encodeURIComponent(slug));
+      if (!r.ok) throw Error();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = (name.trim() || "Proposal") + ".pdf";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      setPdf("");
+    } catch {
+      setPdf("Could not prepare PDF. Please try again.");
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${safeName}.pdf`;
-    link.click();
-    URL.revokeObjectURL(url);
   }
-
-  // Client-facing look: lighter background, white page
   return (
-    <div style={{ background: "radial-gradient(circle at top, #1f2937 0%, #0f172a 45%, #020617 100%)", minHeight: "100vh", color: "#e2e8f0" }}>
-      <div style={{ maxWidth: 1100, margin: "0 auto", padding: "32px 22px 48px" }}>
-        {!data && !err && <div style={{ color: "#334155" }}>Loading…</div>}
-        {err && <div style={{ color: "#b91c1c" }}>{err}</div>}
-
-        {data && (
-          <>
-            <div style={{ display: "flex", justifyContent: "center", padding: "10px 0 6px" }}>
-              <img src="/company-logo.PNG" alt="Company Logo" style={{ maxHeight: 76, width: "auto" }} />
-            </div>
-
-            <div style={{ textAlign: "center", color: "#e2e8f0", fontSize: 15, marginBottom: 20 }}>
-              {headerLine}
-            </div>
-
-            <div className="no-print" style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
-              <button className="btn primary" onClick={handleDownloadPdf}>
-                Download PDF
-              </button>
-            </div>
-
-            {(data.preparedFor || data.request) && (
-              <div style={{
-                border: "1px solid rgba(148,163,184,.3)",
-                borderRadius: 16,
-                padding: "16px 20px",
-                margin: "0 auto 20px",
-                background: "rgba(15,23,42,.7)",
-                boxShadow: "0 16px 30px rgba(2,6,23,.45)",
-                textAlign: "center",
-                maxWidth: 620
-              }}>
-                {data.preparedFor && (
-                  <div style={{ marginBottom: 6 }}>
-                    <b>Prepared For:</b> {data.preparedFor}
-                  </div>
-                )}
-                {data.request && (
-                  <div>
-                    <b>Request:</b> {data.request}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div style={{
-              border: "1px solid rgba(148,163,184,.25)",
-              borderRadius: 18,
-              overflow: "auto",
-              background: "rgba(15,23,42,.65)",
-              boxShadow: "0 18px 40px rgba(2,6,23,.55)"
-            }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead>
-                  <tr style={{ background: "linear-gradient(90deg,#0f172a 0%, #1e293b 100%)" }}>
-                    <th className="request-selection-cell no-print" scope="col">Memo/Hold</th>
-                    {data.columns.map((c) => (
-                      <th key={c.key} style={{
-                        textAlign: "center",
-                        padding: "14px 10px",
-                        borderBottom: "1px solid rgba(148,163,184,.3)",
-                        whiteSpace: "nowrap",
-                        fontWeight: 700,
-                        color: "#f8fafc",
-                        letterSpacing: 0.3
-                      }}>
-                        {c.label}
-                      </th>
-                    ))}
-                    <th style={{
-                      textAlign: "center",
-                      padding: "14px 10px",
-                      borderBottom: "1px solid rgba(148,163,184,.3)",
-                      whiteSpace: "nowrap",
-                      fontWeight: 700,
-                      color: "#f8fafc",
-                      letterSpacing: 0.3
-                    }}>
-                      Image / Video
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.rows.map((r, i) => {
-                    const media = data.mediaByRowIndex?.[String(i)];
-                    const isExpanded = expandedRowIndex === i;
-                    return (
-                      <Fragment key={i}>
-                        <tr key={`row-${i}`} style={{ background: i % 2 === 0 ? "rgba(30,41,59,.35)" : "transparent" }}>
-                          <td className="request-selection-cell no-print">
-                            <input
-                              type="checkbox"
-                              aria-label={`Select ${getStoneSummary(r, requestColumns).styleNumber}, stone ${i + 1}`}
-                              checked={Boolean(selections[i])}
-                              disabled={!selections[i] && selectedCount >= 100}
-                              onChange={(event) => {
-                                const checked = event.target.checked;
-                                setRequestSent(false);
-                                setSelections((current) => {
-                                  const next = { ...current };
-                                  if (checked) next[i] = { type: "memo", comments: "" };
-                                  else delete next[i];
-                                  return next;
-                                });
-                              }}
-                            />
-                          </td>
-                          {data.columns.map((c) => (
-                            <td key={c.key} style={{
-                              padding: "12px 10px",
-                              borderBottom: "1px solid rgba(148,163,184,.2)",
-                              whiteSpace: "nowrap",
-                              textAlign: "center"
-                            }}>
-                              {isCurrencyColumn(c)
-                                ? formatCurrency(r[c.key])
-                                : isSizeColumn(c)
-                                  ? formatSize(r[c.key])
-                                  : (r[c.key] ?? "")}
-                            </td>
-                          ))}
-                          <td style={{
-                            padding: "12px 10px",
-                            borderBottom: "1px solid rgba(148,163,184,.2)",
-                            whiteSpace: "nowrap",
-                            textAlign: "center"
-                          }}>
-                            {media ? (
-                              <button
-                                className="btn"
-                                style={{ padding: "7px 10px", fontSize: 12 }}
-                                onClick={() => setExpandedRowIndex(isExpanded ? null : i)}
-                              >
-                                {isExpanded
-                                  ? "Hide Media"
-                                  : media.mediaType === "video"
-                                    ? "▶ View Video"
-                                    : "📷 View Image"}
-                              </button>
-                            ) : (
-                              <span style={{ color: "#94a3b8" }}>No Media</span>
-                            )}
-                          </td>
-                        </tr>
-                        {media && isExpanded && (
-                          <tr key={`media-${i}`}>
-                            <td colSpan={data.columns.length + 2} style={{
-                              padding: "18px",
-                              borderBottom: "1px solid rgba(148,163,184,.2)",
-                              background: "rgba(2,6,23,.45)",
-                              textAlign: "center"
-                            }}>
-                              <div style={{ color: "#cbd5e1", fontSize: 12, marginBottom: 10 }}>
-                                {media.fileName}
-                              </div>
-                              {media.mediaType === "video" ? (
-                                <video
-                                  controls
-                                  src={media.dataUrl}
-                                  style={{
-                                    width: "min(720px, 100%)",
-                                    maxHeight: 520,
-                                    borderRadius: 14,
-                                    border: "1px solid rgba(148,163,184,.25)",
-                                    background: "#020617"
-                                  }}
-                                />
-                              ) : (
-                                <img
-                                  src={media.dataUrl}
-                                  alt={media.fileName}
-                                  style={{
-                                    maxWidth: "min(720px, 100%)",
-                                    maxHeight: 520,
-                                    borderRadius: 14,
-                                    border: "1px solid rgba(148,163,184,.25)",
-                                    objectFit: "contain",
-                                    background: "#020617"
-                                  }}
-                                />
-                              )}
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="request-submit-bar no-print">
-              <span>{selectedCount} {selectedCount === 1 ? "stone" : "stones"} selected</span>
-              <button className="btn primary" disabled={selectedCount === 0} onClick={() => setRequestOpen(true)}>
-                Submit request
-              </button>
-            </div>
-            {selectedCount >= 100 && <p className="small no-print">You can request up to 100 stones at a time.</p>}
-            {requestSent && (
-              <p className="request-success no-print" role="status">
-                Your request has been sent. Shivani Gems will confirm availability and fulfillment.
-              </p>
-            )}
-            {slug && <ProposalRequestDialog
-              key={slug}
-              open={requestOpen}
-              slug={slug}
-              customerName={data.preparedFor}
-              rows={data.rows}
-              columns={requestColumns}
-              selections={selections}
-              onChange={(rowIndex, selection) => setSelections((current) => ({ ...current, [rowIndex]: selection }))}
-              onClose={() => setRequestOpen(false)}
-              onSent={() => {
-                setRequestOpen(false);
-                setSelections({});
-                setRequestSent(true);
-              }}
-            />}
-
-            <div style={{ marginTop: 12, fontSize: 12, color: "#64748b", textAlign: "center" }}>
-              Generated by Shivani Gems internal tool
-            </div>
-          </>
-        )}
+    <main className="gallery">
+      <header>
+        <img src="/company-logo.PNG" alt="Shivani Gems" />
+        <div>
+          <a href={"mailto:" + preparer.email}>{preparer.email}</a>
+          <br />
+          212-593-2750 · Ext. {preparer.ext}
+        </div>
+      </header>
+      <section className="intro">
+        <div>
+          <div className="eyebrow">Prepared for</div>
+          <h1>{preparedFor || "Your selection"}</h1>
+          {request && <p>{request}</p>}
+        </div>
+        <div>
+          <button className="btn" onClick={download}>
+            ↓ Download PDF
+          </button>
+          {pdf && <p role="status">{pdf}</p>}
+        </div>
+      </section>
+      <div className="tools">
+        <div className="segmented">
+          <button aria-pressed={!list} onClick={() => view(false)}>
+            ▦ Cards
+          </button>
+          <button aria-pressed={list} onClick={() => view(true)}>
+            ☰ List
+          </button>
+        </div>
+        <small>
+          {rows.length} {rows.length === 1 ? "item" : "items"}
+        </small>
+        <select aria-label="Sort items" value={sort} onChange={(e) => order(e.target.value)}>
+          <option value="">Original order</option>
+          {Object.entries({ total: "Price", weight: "Carat weight", per: "$/ct" }).map(
+            ([k, v]) =>
+              items.some((i) => i.fields[k]) && (
+                <Fragment key={k}>
+                  <option value={k + "-asc"}>{v} · Low to high</option>
+                  <option value={k + "-desc"}>{v} · High to low</option>
+                </Fragment>
+              ),
+          )}
+        </select>
       </div>
-    </div>
+      {sent && (
+        <p className="notice" role="status">
+          Request submitted. Shivani Gems will follow up to confirm availability.
+        </p>
+      )}
+      {!list ? (
+        <section className="products">
+          {sorted.map((item) => (
+            <ProductCard
+              key={item.index}
+              item={item}
+              media={media?.[item.index]}
+              selected={selected[item.index]?.type}
+              limit={count >= 100}
+              onPick={(s) => choose(item.index, s)}
+            />
+          ))}
+        </section>
+      ) : (
+        <div className="tableWrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Memo/Hold</th>
+                {specs.map((c) => (
+                  <th key={c.key}>{c.label}</th>
+                ))}
+                <th>{allLinks ? "Video Link" : "Image / Video"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((item) => {
+                const i = item.index,
+                  m = media?.[i],
+                  v = mediaFor(item, m),
+                  id = item.fields.id || "Item " + (i + 1);
+                return (
+                  <Fragment key={i}>
+                    <tr>
+                      <td className="request-selection-cell">
+                        <input
+                          aria-label={"Select " + id}
+                          type="checkbox"
+                          checked={!!selected[i]}
+                          disabled={!selected[i] && count >= 100}
+                          onChange={(e) => choose(i, e.target.checked ? "memo" : undefined)}
+                        />
+                        {selected[i]?.type.toUpperCase()}
+                      </td>
+                      {specs.map((c) => {
+                        const value = String(rows[i][c.key] ?? "");
+                        return (
+                          <td key={c.key}>{["per", "total"].includes(role(c)) ? money(value) : value}</td>
+                        );
+                      })}
+                      <td>
+                        {v.url && (
+                          <a href={v.url} target="_blank" rel="noreferrer">
+                            {id} Video
+                          </a>
+                        )}
+                        {(v.clip || v.photo) && (
+                          <button className="btn" onClick={() => expand(expanded === i ? -1 : i)}>
+                            {expanded === i ? "Hide" : v.clip ? "View Video" : "View Image"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                    {expanded === i && (
+                      <tr>
+                        <td colSpan={specs.length + 2}>
+                          <div className="expanded">
+                            <ProductMedia
+                              item={{ ...item, fields: { ...item.fields, video: "", image: v.photo } }}
+                              media={m}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!!count && (
+        <div className="selection">
+          <strong>
+            {count} selected{count === 100 ? " · Limit reached" : ""}
+          </strong>
+          <button onClick={() => open(true)}>Review &amp; submit →</button>
+        </div>
+      )}
+      <ProposalRequestDialog
+        open={review}
+        slug={slug}
+        customerName={preparedFor}
+        rows={rows}
+        columns={requestCols}
+        selections={selected}
+        onClose={() => open(false)}
+        onChange={(i, x) => save({ ...selected, [i]: x })}
+        onSent={() => {
+          open(false);
+          save({});
+          success(true);
+          window.scrollTo(0, 0);
+        }}
+      />
+      <footer>Shivani Gems Inc. · 589 5th Ave, Suite 1107, New York, NY 10017</footer>
+    </main>
   );
 }

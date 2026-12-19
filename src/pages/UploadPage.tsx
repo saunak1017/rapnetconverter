@@ -23,8 +23,12 @@ function readAsDataUrl(file: File): Promise<string> {
 async function buildMediaByRowIndex(
   mediaFiles: File[],
   columns: string[],
-  rows: RapRow[]
-): Promise<{ mediaByRowIndex: Record<string, MediaAttachment>; matchedCount: number; unmatchedNames: string[] }> {
+  rows: RapRow[],
+): Promise<{
+  mediaByRowIndex: Record<string, MediaAttachment>;
+  matchedCount: number;
+  unmatchedNames: string[];
+}> {
   const rowIndexByMediaId = buildRowIndexByMediaId(columns, rows);
   if (rowIndexByMediaId.size === 0 || mediaFiles.length === 0) {
     return { mediaByRowIndex: {}, matchedCount: 0, unmatchedNames: mediaFiles.map((file) => file.name) };
@@ -65,14 +69,20 @@ export function UploadPage() {
   async function handleContinue() {
     setError(null);
     if (!excelFile) {
-      setError("Please choose a RapNet export first.");
+      setError("Please choose a diamond or jewelry spreadsheet first.");
       return;
     }
 
     try {
       setBusy(true);
       const { columns, rows } = await parseRapnetFile(excelFile);
-      const { mediaByRowIndex, matchedCount, unmatchedNames } = await buildMediaByRowIndex(mediaFiles, columns, rows);
+      if (!columns.length || !rows.length)
+        throw new Error("Please upload a sheet with headers and at least one item.");
+      const { mediaByRowIndex, matchedCount, unmatchedNames } = await buildMediaByRowIndex(
+        mediaFiles,
+        columns,
+        rows,
+      );
 
       const colDefs: ColumnDef[] = columns.map((c) => ({
         key: c,
@@ -93,11 +103,14 @@ export function UploadPage() {
       await saveDraftMedia(mediaByRowIndex);
       sessionStorage.setItem("draft", JSON.stringify(draft));
       sessionStorage.setItem("hiddenKeys", JSON.stringify([]));
-      sessionStorage.setItem("mediaUploadSummary", JSON.stringify({
-        selectedCount: mediaFiles.length,
-        matchedCount,
-        unmatchedNames,
-      }));
+      sessionStorage.setItem(
+        "mediaUploadSummary",
+        JSON.stringify({
+          selectedCount: mediaFiles.length,
+          matchedCount,
+          unmatchedNames,
+        }),
+      );
       nav("/configure");
     } catch (err: any) {
       setError(err?.message ?? "Failed to parse file.");
@@ -109,10 +122,10 @@ export function UploadPage() {
   return (
     <div className="container">
       <div className="card">
-        <div className="h1">RapNet → Client-Ready Output</div>
+        <div className="h1">New proposal</div>
         <p className="p">
-          Upload a RapNet export (.csv or .xlsx). You’ll reorder columns, add header info, optionally edit rows,
-          then generate a shareable client link.
+          Upload a diamond or jewelry spreadsheet (.csv or .xlsx). You’ll reorder columns, add header info,
+          optionally edit rows, then generate a shareable client link.
         </p>
 
         <hr />
@@ -127,7 +140,8 @@ export function UploadPage() {
 
         <div style={{ marginTop: 16 }}>
           <div className="small" style={{ marginBottom: 8 }}>
-            Optional stone image/video files. File names should match Style Number, Stock ID, Lot ID, or Vendor Stock Number.
+            Optional images or MP4s. For external videos, include a Video Link column in Excel. File names
+            should match Style Number, Stock ID, Lot ID, or Vendor Stock Number.
           </div>
           <input
             className="input"
@@ -139,12 +153,7 @@ export function UploadPage() {
           />
         </div>
 
-        <button
-          style={{ marginTop: 16 }}
-          className="btn primary"
-          disabled={busy}
-          onClick={handleContinue}
-        >
+        <button style={{ marginTop: 16 }} className="btn primary" disabled={busy} onClick={handleContinue}>
           {busy ? "Preparing…" : "Continue"}
         </button>
 
@@ -152,11 +161,7 @@ export function UploadPage() {
           Supports changing column sets — we detect headers automatically every upload.
         </div>
 
-        {error && (
-          <div style={{ marginTop: 14, color: "#fca5a5" }}>
-            {error}
-          </div>
-        )}
+        {error && <div style={{ marginTop: 14, color: "#fca5a5" }}>{error}</div>}
       </div>
     </div>
   );

@@ -3,19 +3,34 @@ import { UploadPage } from "./pages/UploadPage";
 import { ConfigurePage } from "./pages/ConfigurePage";
 import { EditPage } from "./pages/EditPage";
 import { PublicPage } from "./pages/PublicPage";
-import { PasswordGate } from "./components/PasswordGate";
+import { Dashboard } from "./pages/Dashboard";
+import { StaffHome, PasswordGate } from "./components/PasswordGate";
 import "./styles.css";
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<PasswordGate><UploadPage /></PasswordGate>} />
-        <Route path="/configure" element={<PasswordGate><ConfigurePage /></PasswordGate>} />
-        <Route path="/edit" element={<PasswordGate><EditPage /></PasswordGate>} />
+        <Route element={<PasswordGate />}>
+          {["/", "/proposals", "/customers"].map((path) => (
+            <Route
+              key={path}
+              path={path}
+              element={
+                <StaffHome>
+                  <Dashboard />
+                </StaffHome>
+              }
+            />
+          ))}
+          <Route path="/new" element={<UploadPage />} />
+          <Route path="/configure" element={<ConfigurePage />} />
+          <Route path="/edit" element={<EditPage />} />
+        </Route>
         <Route path="/r/:slug" element={<PublicPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );
 }
+import "./portal.css";
