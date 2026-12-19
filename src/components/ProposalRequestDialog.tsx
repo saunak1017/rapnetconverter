@@ -107,8 +107,8 @@ export function ProposalRequestDialog({
           </button>
         </div>
         <p id="proposal-request-description" className="p">
-          Buy sends a purchase request. No payment is taken. Your team at Shivani Gems will confirm
-          availability and fulfillment.
+          Buy sends a purchase request, we will not ask for payment on this page. Someone from the Shivani
+          Gems team will get in touch with you to confirm before we invoice.
         </p>
         <p>
           <strong>Customer:</strong> {customerName.trim() || "Customer name not provided"}
@@ -121,7 +121,7 @@ export function ProposalRequestDialog({
                 <tr>
                   <th scope="col">Stock / Style ID</th>
                   <th scope="col">$/ct</th>
-                  <th scope="col">Total price</th>
+                  <th scope="col">Total Price</th>
                   <th scope="col">Request</th>
                   <th scope="col">Comments</th>
                 </tr>
@@ -136,7 +136,7 @@ export function ProposalRequestDialog({
                     <tr key={rowIndex}>
                       <td data-label="Stock / Style ID">{item.styleNumber}</td>
                       <td data-label="$/ct">{item.perCarat}</td>
-                      <td data-label="Total price">{item.total}</td>
+                      <td data-label="Total Price">{item.total}</td>
                       <td data-label="Request">
                         <select
                           aria-label={`Request for ${label}`}
