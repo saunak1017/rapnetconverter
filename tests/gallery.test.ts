@@ -2,7 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import { parseRapnetFile } from "../src/lib/parseFile";
-import { itemFor, ordered, videoSource, summary, customerKey, type Proposal } from "../src/lib/catalog";
+import {
+  cardWeight,
+  viewerLayout,
+  itemFor,
+  ordered,
+  videoSource,
+  summary,
+  customerKey,
+  type Proposal,
+} from "../src/lib/catalog";
 import { publicProposal } from "../functions/api/outputs/[slug]";
 import { getRequestColumns, getStoneSummary } from "../src/lib/proposalRequests";
 import { buildRowIndexByMediaId } from "../src/lib/mediaMatching";
@@ -113,4 +122,35 @@ test("converts supported supplier still paths without inventing links for unrela
     "https://workshop.360view.link/view/B-8",
   );
   assert.equal(videoSource("https://example.com/photo.jpg").url, "");
+});
+
+test("card weights use lowercase ct and preserve jewelry totals", () => {
+  assert.equal(cardWeight("1.5", false), "1.50 ct");
+  assert.equal(cardWeight("1.50 CT", false), "1.50 ct");
+  assert.equal(cardWeight("1.50CT", false), "1.50 ct");
+  assert.equal(cardWeight("3.25 CTTW", true), "3.25 CTTW");
+  assert.equal(cardWeight("3", true), "3.00 CTTW");
+});
+
+test("supplier viewers retain the original link and only use recognized media paths", () => {
+  const share = "https://share.diamondselections.com/d#/diamondv360player/123_456";
+  const layout = viewerLayout(share);
+  assert.equal(layout.src, share);
+  assert.equal(layout.firstFrame, "https://v360.rapaport.com/123_456/1.webp");
+  assert.equal(viewerLayout(share + "%2Funsafe").firstFrame, undefined);
+  const original = "https://photo.diamondasset.in/photo/Video.jsp?idv=123456&v=6";
+  const source = videoSource(original);
+  assert.equal(source.url, original);
+  assert.equal(source.embed, original);
+  assert.equal(
+    viewerLayout(source.embed).src,
+    "https://photo.diamondasset.in/photo/NewViewer/Vision360.html?d=123456&v=6&zoomslide=1&btn=0",
+  );
+  assert.equal(videoSource(original.replace("123456", "unknown")).embed, "");
+  assert.equal(videoSource(original.replace(".in/", ".in.example/")).embed, "");
+  assert.equal(videoSource(original.replace("https:", "http:")).embed, "");
+  assert.equal(
+    viewerLayout("https://d360.tech/aview.html?d=abc").width,
+    viewerLayout("https://d360.tech/aview.html?d=abc").height,
+  );
 });

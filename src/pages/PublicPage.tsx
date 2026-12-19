@@ -224,7 +224,7 @@ function Gallery({ slug }: { slug: string }) {
           <strong>
             {count} selected{count === 100 ? " · Limit reached" : ""}
           </strong>
-          <button onClick={() => open(true)}>Review &amp; submit →</button>
+          <button onClick={() => open(true)}>Review &amp; Submit →</button>
         </div>
       )}
       <ProposalRequestDialog

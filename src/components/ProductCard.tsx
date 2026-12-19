@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { SupplierViewer } from "./SupplierViewer";
 import type { MediaAttachment } from "../lib/types";
 import type { RequestType } from "../lib/proposalRequests";
-import { compact, money, numeric, videoSource, webLink, type Item } from "../lib/catalog";
+import { compact, money, cardWeight, videoSource, webLink, type Item } from "../lib/catalog";
 
 const logos = import.meta.glob("../lab-logos/*.*", {
   query: "?url",
@@ -50,50 +51,56 @@ export function ProductMedia({ item, media }: { item: Item; media?: MediaAttachm
   }, [inline]);
   if (!photo && !inline && !url) return null;
   const showImage = photo && (image || !inline || failed);
+  const externalOnly = !showImage && (!inline || failed);
+  const link = url || clip;
+  const canSwap = photo && inline && !failed;
   return (
     <div className="media" ref={frame}>
-      {showImage ? (
-        <a href={photo} target="_blank" rel="noreferrer">
-          <img loading="lazy" src={photo} alt={title} />
-        </a>
-      ) : inline && !failed ? (
-        visible &&
-        (embed ? (
-          <iframe
-            loading="lazy"
-            title={"Video for " + title}
-            src={embed}
-            allow="autoplay; fullscreen"
-            referrerPolicy="no-referrer"
-            sandbox="allow-scripts allow-same-origin"
-            allowFullScreen
-          />
+      {(item.fields.lab || (link && !externalOnly) || canSwap) && (
+        <div className="media-tools">
+          {link && !externalOnly && (
+            <a className="out" href={link} target="_blank" rel="noreferrer">
+              Open video ↗︎
+            </a>
+          )}
+          {canSwap && (
+            <button className="switch" onClick={() => swap(!image)}>
+              {image ? "▶ Video" : "Photo"}
+            </button>
+          )}
+          <Lab lab={item.fields.lab} />
+        </div>
+      )}
+      <div className="media-stage">
+        {showImage ? (
+          <a className="photo" href={photo} target="_blank" rel="noreferrer">
+            <img loading="lazy" src={photo} alt={title} />
+          </a>
+        ) : externalOnly ? (
+          <a className="external-video" href={link} target="_blank" rel="noreferrer">
+            <svg width="16" height="16" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+              <path d="M3 1.8v12.4L14 8z" />
+            </svg>{" "}
+            Open video ↗︎
+          </a>
         ) : (
-          <video
-            muted
-            autoPlay
-            loop
-            playsInline
-            controls
-            src={inline}
-            poster={still || undefined}
-            onError={() => fail(true)}
-          />
-        ))
-      ) : (
-        <span>Open the supplier viewer below</span>
-      )}
-      <Lab lab={item.fields.lab} />
-      {photo && inline && !failed && (
-        <button className="switch" onClick={() => swap(!image)}>
-          {image ? "▶ Video" : "Photo"}
-        </button>
-      )}
-      {url && (
-        <a className="out" href={url} target="_blank" rel="noreferrer">
-          Open video ↗
-        </a>
-      )}
+          visible &&
+          (embed ? (
+            <SupplierViewer key={embed} src={embed} title={title} onUnavailable={fail} />
+          ) : (
+            <video
+              muted
+              autoPlay
+              loop
+              playsInline
+              controls
+              src={inline}
+              poster={still || undefined}
+              onError={() => fail(true)}
+            />
+          ))
+        )}
+      </div>
     </div>
   );
 }
@@ -119,7 +126,6 @@ export function ProductCard({
     ["Sym", f.sym],
     ["Fluo", f.fluo],
   ].filter(([, v]) => v);
-  const weight = numeric(f.weight);
   const quality = [f.color, f.clarity, f.quality].filter(Boolean).join(" / ");
   return (
     <article className={"product" + (selected ? " selected" : "")}>
@@ -128,15 +134,7 @@ export function ProductCard({
         {!url && !photo && !clip && <Lab lab={f.lab} />}
         <div className="pair identity">
           <b>{label}</b>
-          {f.weight && (
-            <strong>
-              {weight === null || /[a-z]/i.test(f.weight)
-                ? f.weight
-                : weight.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) +
-                  " " +
-                  (jewelry || f.cttw ? "CTTW" : "CT")}
-            </strong>
-          )}
+          {f.weight && <strong>{cardWeight(f.weight, jewelry || !!f.cttw)}</strong>}
         </div>
         <div className="pair quality">
           <span>{[f.category, f.shape].filter(Boolean).join(" · ")}</span>

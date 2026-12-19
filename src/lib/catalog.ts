@@ -135,6 +135,14 @@ export function numeric(v: string = "") {
   const s = v.replace(/[$,]/g, "").trim();
   return /^(?:\d+\.?\d*|\.\d+)(?:\s*(?:ct(?:s|tw|w)?|carats?))?$/i.test(s) ? Number.parseFloat(s) : null;
 }
+export function cardWeight(value: string, totalWeight: boolean) {
+  const weight = numeric(value);
+  if (weight === null || /[a-z]/i.test(value)) {
+    return value.replace(/(\d)\s*ct\b/gi, "$1 ct");
+  }
+  const amount = weight.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return amount + (totalWeight ? " CTTW" : " ct");
+}
 export function money(v: string) {
   const n = numeric(v);
   return n === null
@@ -185,6 +193,36 @@ const viewers = [
   "loupe360.com",
   "diaview.in",
 ];
+function diamondAssetId(u: URL) {
+  const id = u.searchParams.get("idv");
+  return u.hostname === "photo.diamondasset.in" &&
+    u.pathname === "/photo/Video.jsp" &&
+    u.searchParams.get("v") === "6" &&
+    id &&
+    /^\d+$/.test(id)
+    ? id
+    : "";
+}
+
+export function viewerLayout(src: string) {
+  const u = new URL(src);
+  const video = u.hash.match(/^#\/diamondv360player\/([a-zA-Z0-9_-]+)(?:\?|$)/);
+  if (u.hostname === "share.diamondselections.com" && video) {
+    return { src, width: 408, height: 456, firstFrame: "https://v360.rapaport.com/" + video[1] + "/1.webp" };
+  }
+  const id = diamondAssetId(u);
+  if (id) {
+    // Embed the same inner viewer as Video.jsp without the fixed 800px wrapper.
+    return {
+      src: "https://photo.diamondasset.in/photo/NewViewer/Vision360.html?d=" + id + "&v=6&zoomslide=1&btn=0",
+      width: 500,
+      height: 512,
+      metadata: "https://photo.diamondasset.in:8080/imaged/imaged/" + id + "/0.json",
+    };
+  }
+  return { src, width: 480, height: 480 };
+}
+
 export function videoSource(input: string) {
   let url = webLink(input);
   if (!url) return { url: "", embed: "", still: "", direct: false };
@@ -199,7 +237,9 @@ export function videoSource(input: string) {
   else if (still) return { url: "", still, embed: "", direct: false };
   const direct = /\.(mp4|webm|m4v|mov|ogv)$/i.test(path);
   const embed =
-    !direct && u.protocol === "https:" && viewers.some((v) => host === v || host.endsWith("." + v))
+    !direct &&
+    u.protocol === "https:" &&
+    (diamondAssetId(u) || viewers.some((v) => host === v || host.endsWith("." + v)))
       ? url
       : "";
   return { url, embed, still, direct };
