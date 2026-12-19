@@ -1,3 +1,4 @@
+import { ensureRequestStore } from "./requestStore";
 import { getRequestColumns, getStoneSummary } from "../src/lib/proposalRequests";
 import type { RequestColumns, RequestType } from "../src/lib/proposalRequests";
 import type { ColumnDef, RapRow } from "../src/lib/types";
@@ -5,10 +6,11 @@ import type { ColumnDef, RapRow } from "../src/lib/types";
 export interface RequestEnv {
   DB: D1Database;
   RESEND_API_KEY?: string;
+  resend_api_key?: string;
 }
 
 type Selection = { rowIndex: number; type: RequestType; comments: string };
-type RequestBody = { requestId: string; selections: Selection[]; generalNotes: string };
+export type RequestBody = { requestId: string; selections: Selection[]; generalNotes: string };
 type Proposal = {
   preparedFor?: string;
   columns: ColumnDef[];
@@ -115,7 +117,7 @@ export async function submitProposalRequest(
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     return json({ error: "Expected a JSON request." }, 415);
   }
-  if (!/^[A-Z0-9]{8}$/.test(slug)) return json({ error: "Proposal not found." }, 404);
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(slug)) return json({ error: "Proposal not found." }, 404);
 
   let body: RequestBody | null;
   try {
@@ -134,8 +136,12 @@ export async function submitProposalRequest(
       400,
     );
 
+  let saved = false;
+  const stored = () => json({ success: false, saved: true, email: "unconfirmed" }, 202);
   try {
-    const output = await env.DB.prepare("SELECT id, payload FROM rapnet_outputs WHERE slug = ?1")
+    const output = await env.DB.prepare(
+      "SELECT id, json_remove(payload,'$.mediaByRowIndex') AS payload FROM rapnet_outputs WHERE slug = ?1",
+    )
       .bind(slug)
       .first<{ id: string; payload: string }>();
     if (!output) return json({ error: "Proposal not found." }, 404);
@@ -156,7 +162,11 @@ export async function submitProposalRequest(
       )
         .bind(body.requestId)
         .first<{ output_id: string; request_payload: string; created_at: number; email_id: string | null }>();
-    let existing = await findRequest();
+    let existing = await findRequest().catch(async (failure) => {
+      if (!/no such table.*rapnet_proposal_requests/i.test(String(failure))) throw failure;
+      await ensureRequestStore(env.DB);
+      return findRequest();
+    });
     if (existing && (existing.output_id !== output.id || existing.request_payload !== requestPayload)) {
       return json({ error: "This request changed. Please reopen the summary and submit again." }, 409);
     }
@@ -168,12 +178,6 @@ export async function submitProposalRequest(
         409,
       );
     }
-    if (!env.RESEND_API_KEY)
-      return json(
-        { error: "Requests are temporarily unavailable. Please contact Shivani Gems directly." },
-        503,
-      );
-
     if (!existing) {
       const now = Date.now();
       // Bound public submissions per proposal; retries reuse the same record and do not consume another slot.
@@ -196,34 +200,60 @@ export async function submitProposalRequest(
       }
     }
 
-    const response = await send("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${env.RESEND_API_KEY}`,
-        "content-type": "application/json",
-        "idempotency-key": `proposal-request/${slug}/${body.requestId}`,
-      },
-      body: JSON.stringify({
-        from: "Saunak <saunak@shivanigems.com>",
-        ...(body.selections.some((s) => s.type === "buy")
-          ? { subject: "Proposal request including Buy · " + slug }
-          : {}),
-        to: ["saunak@shivanigems.com", "atit@shivanigems.com"],
-        reply_to: "saunak@shivanigems.com",
-        template: {
-          id: TEMPLATE_ID,
-          variables: buildTemplateVariables(proposal, body, `${url.origin}/r/${slug}`),
+    // The staff inbox reads this durable row, even if notification delivery is unavailable.
+    saved = true;
+    const apiKey = (env.RESEND_API_KEY || env.resend_api_key || "").trim();
+    if (!apiKey) return stored();
+    const variables = buildTemplateVariables(proposal, body, url.origin + "/r/" + slug);
+    const envelope = {
+      from: "Saunak <saunak@shivanigems.com>",
+      to: ["saunak@shivanigems.com", "atit@shivanigems.com"],
+      reply_to: "saunak@shivanigems.com",
+    };
+    const sendMessage = (fallback: boolean) =>
+      send("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + apiKey,
+          "content-type": "application/json",
+          "idempotency-key": "proposal-request/" + slug + "/" + body.requestId + (fallback ? "/html" : ""),
         },
-      }),
-      signal: AbortSignal.timeout(15_000),
-    });
+        body: JSON.stringify({
+          ...envelope,
+          ...(fallback
+            ? {
+                subject: "Proposal request · " + slug,
+                html:
+                  "<h2>Proposal request</h2><p>" +
+                  escapeHtml(variables.CUSTOMER_NAME) +
+                  "</p>" +
+                  variables.STONES_TABLE +
+                  '<p style="white-space:pre-wrap">' +
+                  escapeHtml(variables.GENERAL_NOTES) +
+                  '</p><a href="' +
+                  escapeHtml(variables.PROPOSAL_URL) +
+                  '">View proposal</a>',
+              }
+            : {
+                ...(body.selections.some((s) => s.type === "buy")
+                  ? { subject: "Proposal request including Buy · " + slug }
+                  : {}),
+                template: { id: TEMPLATE_ID, variables },
+              }),
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+    let response = await sendMessage(false);
+    // Only switch formats on an explicit rejection. Never retry a timeout as another message.
+    if (
+      [400, 404, 422].includes(response.status) &&
+      /template|variable/i.test(await response.clone().text())
+    ) {
+      response = await sendMessage(true);
+    }
     if (!response.ok) {
-      // Avoid logging provider responses or customer data; no success is shown unless Resend accepts the email.
       console.error("Proposal email was rejected by Resend", response.status);
-      return json(
-        { error: "We couldn't send your request. Please try again or contact Shivani Gems directly." },
-        502,
-      );
+      return stored();
     }
     const result = (await response.json()) as { id?: string };
     if (!result.id) throw new Error("Missing email ID");
@@ -232,7 +262,8 @@ export async function submitProposalRequest(
       .run();
     return json({ success: true });
   } catch {
-    console.error("Proposal request could not be completed");
+    console.error("Proposal request could not be completed", saved ? "notification" : "storage");
+    if (saved) return stored();
     return json(
       { error: "We couldn't confirm your request. Please try again or contact Shivani Gems directly." },
       502,

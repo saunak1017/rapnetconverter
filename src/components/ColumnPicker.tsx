@@ -25,7 +25,7 @@ function Item({
     border: "1px solid rgba(148,163,184,.2)",
     borderRadius: 12,
     padding: "10px 12px",
-    background: "#f9f8f5",
+    background: "var(--inset)",
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
@@ -48,7 +48,7 @@ function Item({
             borderRadius: 8,
             background: "rgba(148,163,184,.2)",
             cursor: "grab",
-            color: "#25425b",
+            color: "var(--muted)",
             fontSize: 16,
           }}
           {...attributes}

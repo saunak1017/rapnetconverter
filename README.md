@@ -28,7 +28,7 @@ is stored under `.wrangler/`.
 Run the request endpoint tests with `npm test`. They use an in-memory SQLite
 database and simulated Resend responses; no emails are sent.
 
-## Customer Memo/Hold requests
+## Customer Memo, Hold and Buy requests
 
 Customers can select stones in the first **Memo/Hold** column, click **Submit
 request**, and review a popup. Each selected stone defaults to Memo and has a
@@ -63,18 +63,14 @@ file; that file is ignored by Git. Never commit or paste API keys into source.
 Local sending uses the same real recipients, so leave the key unset for UI-only
 development or run the simulated tests instead.
 
-Apply `migrations/0003_proposal_requests.sql` to the production D1 database before
-deploying this feature. It stores submission IDs to prevent duplicate emails on
-retry. Each request supports up to 100 stones, 2,000 characters of comments per
+The request table and index from `migrations/0003_proposal_requests.sql` are created automatically if absent. The table stores submission IDs to prevent duplicate emails on retry. Each request supports up to 100 stones, 2,000 characters of comments per
 stone, and 4,000 characters of general notes. New submissions are limited to ten
 per proposal per ten minutes. Unchanged retries reuse the same submission ID and
 Resend idempotency key. Requests whose delivery is ambiguous for more than 23
 hours require contacting the team, rather than risking duplicate delivery after
 Resend's 24-hour idempotency window.
 
-The success message confirms Resend accepted the email, not that it reached the
-recipient's inbox. If the key is missing or delivery fails, customers see an
-error and their selections and comments remain available for retry.
+The staff Requests page at /requests shows saved submissions and whether Resend accepted the notification. Acceptance does not guarantee delivery. When a template is explicitly rejected, the server tries a formatted HTML email. Missing credentials or unconfirmed email delivery return HTTP 202 after the request is saved. Customers see that their request was recorded. If storage fails, the form retains their selections for retry.
 
 ## Stone images and videos
 Upload `.png`, `.jpg`, `.jpeg`, or `.mp4` files along with the RapNet export. The part of each
@@ -94,11 +90,13 @@ in the much smaller session storage quota.
 - Add a D1 binding named `DB` to your Pages project
 - Create a D1 database and run the migration in `migrations/0001_init.sql`
 - Apply `migrations/0002_media_chunks.sql` to existing databases before deploying media uploads
-- Apply `migrations/0003_proposal_requests.sql` before deploying Memo/Hold requests
+- The request table from `migrations/0003_proposal_requests.sql` is also created on first use.
 
 ## Proposal dashboard and gallery
 
 Set a fresh, long random **APP_PASSWORD** secret on the Cloudflare Pages project in Production and redeploy. Use a separate secret and test D1 binding for previews. Do not reuse a previously bundled password. Staff sessions use Secure HttpOnly cookies for 12 hours. For local testing add APP_PASSWORD to .dev.vars and run Pages dev with --local-protocol https. The original VITE_APP_PASSWORD, if provided to Functions, only permits creating proposals while APP_PASSWORD is absent. Remove it after the switch.
+
+The staff and customer views default to dark mode. Each browser remembers the light or dark preference. Lowercase `app_password` and `resend_api_key` are also recognized when the uppercase secrets are absent.
 
 Existing databases with migrations 0001 through 0003 need no new manual migration. A small login rate-limit table is created at first sign-in. History reads existing proposals in batches directly from the DB binding. The customer directory groups saved names after case and whitespace normalization. Deleting a proposal permanently removes the record, uploaded media and associated request records, and invalidates its link. Duplicate copies rows and media into an editable draft. Generate creates a new link. Quoted values count repeat quotes and exclude missing and range prices. No sales or memo outcomes are inferred.
 

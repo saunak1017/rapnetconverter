@@ -106,13 +106,19 @@ export type Item = {
   jewelry: boolean;
   index: number;
 };
-export function itemFor(columns: ColumnDef[], row: RapRow, index: number, layout: Layout = "auto"): Item {
+export function itemFor(
+  columns: ColumnDef[],
+  row: RapRow,
+  index: number,
+  layout: Layout = "auto",
+  roles?: string[],
+): Item {
   const fields: Record<string, string> = {},
     extras: [string, string][] = [];
-  for (const c of columns) {
+  for (const [position, c] of columns.entries()) {
     const v = String(row[c.key] ?? "").trim();
     if (!v) continue;
-    const k = role(c);
+    const k = roles?.[position] ?? role(c);
     if (k && !fields[k]) fields[k] = v;
     else if (k !== "video" && k !== "image") extras.push([c.label, v]);
   }
@@ -199,12 +205,13 @@ export function videoSource(input: string) {
   return { url, embed, still, direct };
 }
 export function summary(p: Proposal, slug: string) {
-  const items = p.rows.map((r, i) => itemFor(p.columns, r, i, p.layout));
+  const roles = p.columns.map(role);
+  const items = p.rows.map((r, i) => itemFor(p.columns, r, i, p.layout, roles));
   return {
     slug,
-    customer: p.preparedFor?.trim() || "",
-    request: p.request || "",
-    by: p.preparer?.name || "",
+    customer: String(p.preparedFor ?? "").trim(),
+    request: String(p.request ?? ""),
+    by: String(p.preparer?.name ?? ""),
     date: p.createdAt,
     items: items.map(({ fields: f, jewelry }) => ({
       id: f.id || "",

@@ -129,7 +129,9 @@ test("provider failure does not report success and retry retains the idempotency
   const f = fixture();
   const body = requestBody();
   const fail = (async () => Response.json({ message: "Rejected" }, { status: 403 })) as typeof fetch;
-  assert.equal((await submitProposalRequest(f.request(body), f.env, slug, fail)).status, 502);
+  const saved = await submitProposalRequest(f.request(body), f.env, slug, fail);
+  assert.equal(saved.status, 202);
+  assert.deepEqual(await saved.json(), { success: false, saved: true, email: "unconfirmed" });
   assert.equal(f.sqlite.prepare("SELECT email_id FROM rapnet_proposal_requests").get()?.email_id, null);
   assert.equal((await submitProposalRequest(f.request(body), f.env, slug, f.send)).status, 200);
   assert.equal(
@@ -153,12 +155,52 @@ test("an ambiguous request older than the provider idempotency window is not res
   assert.equal(f.sent.length, 0);
 });
 
-test("missing key gives an actionable failure and never attempts delivery", async () => {
+test("a missing email key still saves one request without claiming email success", async () => {
   const f = fixture();
-  assert.equal(
-    (await submitProposalRequest(f.request(requestBody()), { DB: f.env.DB }, slug, f.send)).status,
-    503,
-  );
+  const body = requestBody();
+  for (let i = 0; i < 2; i++) {
+    const response = await submitProposalRequest(f.request(body), { DB: f.env.DB }, slug, f.send);
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), { success: false, saved: true, email: "unconfirmed" });
+  }
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM rapnet_proposal_requests").get()?.n, 1);
+  assert.equal(f.sqlite.prepare("SELECT email_id FROM rapnet_proposal_requests").get()?.email_id, null);
+});
+
+test("existing database without migration 0003 accepts a request and preserves proposals", async () => {
+  const f = fixture();
+  f.sqlite.exec("DROP TABLE rapnet_proposal_requests");
+  const response = await submitProposalRequest(f.request(requestBody()), f.env, slug, f.send);
+  assert.equal(response.status, 200);
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM rapnet_outputs").get()?.n, 1);
+});
+
+test("explicit template rejection falls back to an escaped HTML email once", async () => {
+  const f = fixture(),
+    body = requestBody();
+  body.generalNotes = "<script>1</script>";
+  let count = 0;
+  const send: typeof fetch = async (url, init) => {
+    if (count++ === 0) return Response.json({ message: "Template is not published" }, { status: 422 });
+    return f.send(url, init);
+  };
+  for (let i = 0; i < 2; i++)
+    assert.equal((await submitProposalRequest(f.request(body), f.env, slug, send)).status, 200);
+  assert.equal(count, 2);
+  assert.equal(f.sent[0].body.template, undefined);
+  assert.match(f.sent[0].body.html, /&lt;script&gt;/);
+  assert.match(f.sent[0].body.html, /SG2/);
+  assert.doesNotMatch(f.sent[0].body.html, /<script>/);
+});
+
+test("a database failure never claims the request was stored", async () => {
+  const f = fixture();
+  f.sqlite.exec("DROP TABLE rapnet_outputs");
+  const response = await submitProposalRequest(f.request(requestBody()), f.env, slug, f.send);
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).saved, undefined);
   assert.equal(f.sent.length, 0);
 });
 

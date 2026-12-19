@@ -1,3 +1,4 @@
+import { Inbox } from "./pages/Inbox";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { UploadPage } from "./pages/UploadPage";
 import { ConfigurePage } from "./pages/ConfigurePage";
@@ -23,6 +24,14 @@ export default function App() {
               }
             />
           ))}
+          <Route
+            path="/requests"
+            element={
+              <StaffHome>
+                <Inbox />
+              </StaffHome>
+            }
+          />
           <Route path="/new" element={<UploadPage />} />
           <Route path="/configure" element={<ConfigurePage />} />
           <Route path="/edit" element={<EditPage />} />
