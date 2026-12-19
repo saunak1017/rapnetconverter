@@ -5,14 +5,16 @@ import { customerKey, money, type Proposal, type Summary } from "../lib/catalog"
 import { saveDraftMedia } from "../lib/draftMediaStorage";
 import type { MediaAttachment } from "../lib/types";
 const formatter = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York" });
-const day = (v: string) => formatter.format(new Date(v));
+const day = (v: string) => (v ? formatter.format(new Date(v)) : "");
 const label = (v: string) =>
-  new Date(v).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "America/New_York",
-  });
+  !v
+    ? "Date unavailable"
+    : new Date(v).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "America/New_York",
+      });
 const name = (s: string) => s || "Unassigned";
 function groupBy<T>(items: T[], key: (x: T) => string) {
   const groups = new Map<string, T[]>();
@@ -59,7 +61,10 @@ function Analytics({ list }: { list: Summary[] }) {
   ];
   const counts = <T,>(a: T[], key: (x: T) => string) =>
     groupBy(a, key).map(([k, v]): [string, number] => [k, v.length]);
-  const months = counts(list, (p) => day(p.date).slice(0, 7))
+  const months = counts(
+    list.filter((p) => p.date),
+    (p) => day(p.date).slice(0, 7),
+  )
     .sort(([a], [b]) => a.localeCompare(b))
     .slice(-6);
   return (
@@ -136,7 +141,7 @@ async function copyDraft(slug: string) {
   sessionStorage.removeItem("mediaUploadSummary");
 }
 export function Dashboard() {
-  const { entries, loading, refresh } = useContext(HistoryContext),
+  const { entries, loading, refresh, incomplete } = useContext(HistoryContext),
     nav = useNavigate(),
     { pathname, search } = useLocation();
   const dashboard = pathname === "/",
@@ -290,9 +295,17 @@ export function Dashboard() {
           Clear
         </button>
       </div>
-      {loading ? (
-        <p role="status">Loading proposal history…</p>
-      ) : (
+      {loading && (
+        <p role="status">
+          Loading proposal history… {entries.length > 0 && entries.length + " loaded. Totals are partial."}
+        </p>
+      )}
+      {incomplete && (
+        <p role="status">
+          {entries.length ? "Totals include only loaded proposals." : "Proposal totals are unavailable."}
+        </p>
+      )}
+      {((!loading && !incomplete) || entries.length > 0) && (
         <>
           {dashboard && <Analytics list={filtered} />}
           {note && (

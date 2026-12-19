@@ -13,7 +13,7 @@ type Props = {
   selections: Record<number, StoneSelection>;
   onChange: (rowIndex: number, selection: StoneSelection) => void;
   onClose: () => void;
-  onSent: () => void;
+  onSent: (savedOnly: boolean) => void;
 };
 
 export function ProposalRequestDialog({
@@ -53,8 +53,8 @@ export function ProposalRequestDialog({
     submitting.current = true;
     setBusy(true);
     setError("");
-    requestId.current ??= crypto.randomUUID();
     try {
+      requestId.current ??= crypto.randomUUID();
       const response = await fetch(`/api/outputs/${encodeURIComponent(slug)}/requests`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -64,12 +64,12 @@ export function ProposalRequestDialog({
           generalNotes,
         }),
       });
-      const result = (await response.json()) as { success?: boolean; error?: string };
-      if (!response.ok || !result.success)
+      const result = (await response.json()) as { success?: boolean; saved?: boolean; error?: string };
+      if (!response.ok || (!result.success && !result.saved))
         throw new Error(result.error || "We couldn't send your request. Please try again.");
       setGeneralNotes("");
       requestId.current = null;
-      onSent();
+      onSent(!result.success);
     } catch (failure) {
       setError(
         failure instanceof Error && !(failure instanceof SyntaxError)

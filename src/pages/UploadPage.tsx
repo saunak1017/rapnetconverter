@@ -161,7 +161,7 @@ export function UploadPage() {
           Supports changing column sets — we detect headers automatically every upload.
         </div>
 
-        {error && <div style={{ marginTop: 14, color: "#fca5a5" }}>{error}</div>}
+        {error && <div style={{ marginTop: 14, color: "var(--warning-text)" }}>{error}</div>}
       </div>
     </div>
   );

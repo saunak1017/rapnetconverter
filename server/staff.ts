@@ -1,4 +1,9 @@
-export type StaffEnv = { DB: D1Database; APP_PASSWORD?: string; VITE_APP_PASSWORD?: string };
+export type StaffEnv = {
+  DB: D1Database;
+  APP_PASSWORD?: string;
+  app_password?: string;
+  VITE_APP_PASSWORD?: string;
+};
 export const reply = (data: unknown, status = 200, cookie?: string) =>
   Response.json(data, {
     status,
@@ -26,12 +31,15 @@ function equal(a: string, b: string) {
   return difference === 0;
 }
 // A previously bundled VITE password may only unlock the original creation workflow.
+function staffPassword(env: StaffEnv) {
+  return env.APP_PASSWORD || env.app_password;
+}
 function password(env: StaffEnv) {
-  return env.APP_PASSWORD || env.VITE_APP_PASSWORD;
+  return staffPassword(env) || env.VITE_APP_PASSWORD;
 }
 export async function authorized(request: Request, env: StaffEnv, creationOnly = false) {
   const secret = password(env);
-  if (!secret || (!env.APP_PASSWORD && !creationOnly)) return false;
+  if (!secret || (!staffPassword(env) && !creationOnly)) return false;
   const cookie = request.headers
     .get("Cookie")
     ?.split(/;\s*/)
@@ -42,12 +50,12 @@ export async function authorized(request: Request, env: StaffEnv, creationOnly =
   return (
     !!mac &&
     Number(expires) > Date.now() &&
-    equal(mac, await signature(secret, (env.APP_PASSWORD ? "staff:" : "create:") + expires))
+    equal(mac, await signature(secret, (staffPassword(env) ? "staff:" : "create:") + expires))
   );
 }
 export async function session(request: Request, env: StaffEnv) {
   const secret = password(env);
-  const ok = () => reply({ ok: true, history: !!env.APP_PASSWORD });
+  const ok = () => reply({ ok: true, history: !!staffPassword(env) });
   if (request.method === "GET")
     return (await authorized(request, env, true)) ? ok() : reply({ ok: false }, 401);
   if (!sameSite(request)) return reply({ error: "Invalid origin" }, 403);
@@ -78,9 +86,9 @@ export async function session(request: Request, env: StaffEnv) {
     return reply({ error: "Incorrect password." }, 401);
   await db.prepare("DELETE FROM staff_login_attempts WHERE ip=?").bind(ip).run();
   const expires = String(now + 12 * 3600000);
-  const mac = await signature(secret, (env.APP_PASSWORD ? "staff:" : "create:") + expires);
+  const mac = await signature(secret, (staffPassword(env) ? "staff:" : "create:") + expires);
   return reply(
-    { ok: true, history: !!env.APP_PASSWORD },
+    { ok: true, history: !!staffPassword(env) },
     200,
     name + "=" + expires + "." + mac + attributes + "43200",
   );

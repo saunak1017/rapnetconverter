@@ -296,7 +296,7 @@ export function EditPage() {
               border: "1px solid rgba(148,163,184,.3)",
               borderRadius: 12,
               padding: 14,
-              background: "#f9f8f5",
+              background: "var(--inset)",
             }}
           >
             <div style={{ fontWeight: 600, marginBottom: 8 }}>Markup Calculator</div>
@@ -324,7 +324,7 @@ export function EditPage() {
               border: "1px solid rgba(148,163,184,.3)",
               borderRadius: 12,
               padding: 14,
-              background: "#f9f8f5",
+              background: "var(--inset)",
             }}
           >
             <div style={{ fontWeight: 600, marginBottom: 8 }}>Total Price Calculator</div>

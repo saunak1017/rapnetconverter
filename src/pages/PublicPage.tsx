@@ -1,3 +1,4 @@
+import { ThemeToggle } from "../components/ThemeToggle";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ProposalRequestDialog } from "../components/ProposalRequestDialog";
@@ -15,7 +16,7 @@ function Gallery({ slug }: { slug: string }) {
     [sort, order] = useState("");
   const [selected, save] = useState<Record<number, StoneSelection>>({}),
     [review, open] = useState(false),
-    [sent, success] = useState(false);
+    [sent, success] = useState("");
   const [expanded, expand] = useState(-1),
     [pdf, setPdf] = useState("");
   useEffect(() => {
@@ -56,7 +57,7 @@ function Gallery({ slug }: { slug: string }) {
     });
   const count = Object.keys(selected).length;
   function choose(i: number, type?: RequestType) {
-    success(false);
+    success("");
     save((current) => {
       const next = { ...current };
       if (!type || current[i]?.type === type) delete next[i];
@@ -86,11 +87,12 @@ function Gallery({ slug }: { slug: string }) {
     <main className="gallery">
       <header>
         <img src="/company-logo.PNG" alt="Shivani Gems" />
-        <div>
+        <div className="contact">
           <a href={"mailto:" + preparer.email}>{preparer.email}</a>
           <br />
           212-593-2750 · Ext. {preparer.ext}
         </div>
+        <ThemeToggle />
       </header>
       <section className="intro">
         <div>
@@ -132,7 +134,7 @@ function Gallery({ slug }: { slug: string }) {
       </div>
       {sent && (
         <p className="notice" role="status">
-          Request submitted. Shivani Gems will follow up to confirm availability.
+          {sent}
         </p>
       )}
       {!list ? (
@@ -234,10 +236,16 @@ function Gallery({ slug }: { slug: string }) {
         selections={selected}
         onClose={() => open(false)}
         onChange={(i, x) => save({ ...selected, [i]: x })}
-        onSent={() => {
+        onSent={(savedOnly) => {
           open(false);
           save({});
-          success(true);
+          success(
+            savedOnly
+              ? "Request saved for Shivani Gems. Email notification is unconfirmed. For urgent requests, please contact " +
+                  preparer.email +
+                  "."
+              : "Request submitted. Shivani Gems will follow up to confirm availability.",
+          );
           window.scrollTo(0, 0);
         }}
       />
